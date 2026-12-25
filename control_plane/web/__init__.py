@@ -598,7 +598,7 @@ def create_app(runtime, origin, *, poll=False, on_failure=None):
         return read
 
     assets = [Route("/", asset("index.html"))]
-    assets += [Route("/assets/" + file, asset(file)) for file in ("app.js", "style.css", "terminal.js")]
+    assets += [Route("/assets/" + file, asset(file)) for file in ("app.js", "style.css", "terminal.js", "ui.js", "cluster.svg", "logo.svg")]
     assets += [Route("/assets/" + file, asset(file, XTERM_ASSETS))
                for file in ("xterm.js", "xterm.min.css", "xterm-addon-fit.js")]
     return Starlette(routes=assets + api.routes() + [terminal_route(api)], lifespan=lifespan, exception_handlers={HTTPException: http_error})

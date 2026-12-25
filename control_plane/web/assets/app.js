@@ -1,19 +1,12 @@
 import { mountTerminal } from "./terminal.js";
 
+import { el, icon, badge, dateText, errors, roles, search, statusLabel } from "./ui.js";
+
 const main = document.querySelector("#main");
 const nav = document.querySelector("#navigation");
 const account = document.querySelector("#account");
 const feedback = document.querySelector("#feedback");
 const state = { user: null, csrf: null, screen: 0, onLeave: [] };
-
-function el(tag, content = "", attrs = {}) {
-  const node = document.createElement(tag);
-  node.textContent = content;
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value !== undefined && value !== null) node.setAttribute(key, value);
-  }
-  return node;
-}
 
 function announce(message) {
   feedback.textContent = message;
@@ -27,15 +20,20 @@ async function api(path, method = "GET", data = {}) {
     options.headers = { "Content-Type": "application/json", "X-CSRF-Token": state.csrf };
     options.body = JSON.stringify(data);
   }
-  const result = await fetch("/api" + path, options);
-  const body = await result.json();
+  let result, body;
+  try {
+    result = await fetch("/api" + path, options);
+    body = await result.json();
+  } catch {
+    throw new Error("连接失败，请检查网络后重试。");
+  }
   if (!result.ok) {
-    if (result.status === 401 && state.user) {
+    if ((result.status === 401 && state.user) || body.code === "csrf_denied") {
       state.user = null;
       drawNavigation();
       await showLogin();
     }
-    const error = new Error(body.message || "请求失败");
+    const error = new Error(errors[body.code] || body.message || "请求失败");
     error.status = result.status;
     throw error;
   }
@@ -51,6 +49,10 @@ function section(parent, title) {
 
 function button(label, run, primary = false) {
   const item = el("button", label, { type: "button", class: primary ? "primary" : undefined });
+  if (/^(删除|显式清理|停用|撤销分配|移出课程|关闭平台通道)/.test(label)) item.classList.add("danger");
+  const symbol = { "刷新状态": "refresh", "刷新运维状态": "refresh", "显式清理": "trash", "创建环境": "plus",
+    "教师配额": "quota", "管理学生账号": "users", "返回环境": "cube", "管理配额": "quota" }[label];
+  if (symbol) item.prepend(icon(symbol));
   item.addEventListener("click", async () => {
     item.disabled = true;
     try { await run(); } catch (error) { announce(error.message); }
@@ -86,6 +88,7 @@ function submit(form, label, run) {
     try { await run(); } catch (error) { announce(error.message); }
     finally { item.disabled = false; }
   });
+  return item;
 }
 
 function formIn(parent) {
@@ -97,49 +100,155 @@ function formIn(parent) {
 function jsonField(form, title, initial, large = false) {
   const input = field(form, title, { tag: "textarea", value: JSON.stringify(initial, null, 2),
     attrs: { spellcheck: "false", class: large ? "code" : undefined } });
-  return () => JSON.parse(input.value);
+  const read = () => {
+    try { return JSON.parse(input.value); }
+    catch { input.focus(); throw new Error(title + " 格式错误，请检查引号、括号和逗号。"); }
+  };
+  input.defaultValue = input.value;
+  const format = button("格式化", () => { input.value = JSON.stringify(read(), null, 2); });
+  format.classList.add("format");
+  const wrapper = el("div", "", { class: "json-field" });
+  input.parentElement.before(wrapper);
+  wrapper.append(input.parentElement, format);
+  return read;
+}
+
+function iconButton(name, label, run) {
+  const item = button("", run);
+  item.className = "icon-button";
+  item.title = label;
+  item.setAttribute("aria-label", label);
+  item.append(icon(name));
+  return item;
 }
 
 function changePage(title, name) {
   state.onLeave.splice(0).forEach(close => close());
   state.screen += 1;
-  main.replaceChildren(el("h1", title));
-  nav.querySelectorAll("button").forEach(item => {
-    if (item.textContent === name) item.setAttribute("aria-current", "page");
-    else item.removeAttribute("aria-current");
-  });
-  const content = el("div");
-  main.append(content);
+  document.title = title + " · K8s Lab Platform";
+  main.dataset.page = title;
+  const heading = el("div", "", { class: "page-title" });
+  heading.append(el("h1", title));
+  const content = el("div", "", { class: "content" });
+  main.replaceChildren(heading, content);
+  document.body.classList.remove("menu-open");
+  const crumb = document.querySelector("#breadcrumb");
+  crumb.replaceChildren();
+  if (name) {
+    const menu = iconButton("menu", "展开导航", () => {
+      document.body.classList.toggle("menu-open");
+      menu.setAttribute("aria-expanded", String(document.body.classList.contains("menu-open")));
+    });
+    menu.setAttribute("aria-expanded", "false");
+    menu.setAttribute("aria-controls", "navigation");
+    menu.classList.add("mobile-menu");
+    crumb.append(menu, el("span", "工作台"), icon("next"));
+    const active = [...nav.querySelectorAll("button")].find(item => item.textContent === name);
+    nav.querySelectorAll("button").forEach(item => item.removeAttribute("aria-current"));
+    active?.setAttribute("aria-current", "page");
+    if (name !== title && active) {
+      const back = button(name, () => active.click());
+      back.setAttribute("aria-label", "返回" + name);
+      crumb.append(back, icon("next"));
+    }
+    crumb.append(el("strong", title));
+  }
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
   return content;
 }
 
-function drawNavigation() {
-  account.textContent = state.user ? state.user.username : "";
-  nav.replaceChildren();
-  if (!state.user) return;
-  nav.append(button("实验环境", showEnvironments));
-  if (state.user.role !== "student") nav.append(button("课程与成员", showCourses));
-  if (state.user.role === "admin") {
-    nav.append(button("模板版本", showTemplates), button("插件实例", showPlugins),
-      button("账户与配额", showAccounts), button("运维", () => showOperations()));
-  }
-  nav.append(button("个人资料", showProfile));
+function pageTools(area, ...items) {
+  const tools = el("div", "", { class: "actions" });
+  tools.append(...items);
+  area.previousElementSibling.append(tools);
 }
 
-async function showLogin() {
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.body.classList.contains("menu-open")) {
+    document.querySelector(".mobile-menu").click();
+  }
+});
+
+async function logout() {
+  await api("/logout", "POST");
+  state.user = null;
+  drawNavigation();
+  await showLogin();
+}
+
+function drawNavigation() {
+  document.body.classList.toggle("signed-out", !state.user);
+  const tools = document.querySelector("#utilities");
+  tools.replaceChildren();
+  account.replaceChildren();
+  nav.replaceChildren();
+  if (!state.user) return;
+  const { role, username } = state.user;
+  const link = (name, symbol, run) => {
+    const item = button(name, run);
+    item.prepend(icon(symbol));
+    nav.append(item);
+  };
+  nav.append(el("small", "教学空间"));
+  link("实验环境", "cube", showEnvironments);
+  if (role !== "student") link("课程与成员", "book", showCourses);
+  if (role === "admin") {
+    nav.append(el("small", "平台管理"));
+    link("模板版本", "layers", showTemplates);
+    link("插件实例", "plug", showPlugins);
+    link("账户与配额", "users", showAccounts);
+    link("运维", "pulse", () => showOperations());
+  }
+  nav.append(el("small", "账户"));
+  link("个人资料", "user", showProfile);
+  const identity = button("", showProfile);
+  identity.append(el("span", Array.from(username)[0].toUpperCase(), { class: "avatar" }),
+    el("strong", username), el("small", roles[role]));
+  tools.append(identity);
+  const leave = button("退出登录", logout);
+  leave.prepend(icon("exit"));
+  account.append(leave);
+}
+
+async function showLogin(session) {
   const area = changePage("登录");
-  const session = await api("/session");
-  state.csrf = session.csrf_token;
-  const form = formIn(section(area, "平台账户"));
-  const username = field(form, "用户名", { attrs: { required: "", autocomplete: "username" } });
-  const password = field(form, "密码", { attrs: { required: "", type: "password", autocomplete: "current-password" } });
-  submit(form, "登录", async () => {
-    const session = await api("/login", "POST", { username: username.value, password: password.value });
+  state.csrf = (session || await api("/session")).csrf_token;
+  area.append(el("p", "使用平台账户进入实验工作台", { class: "muted" }));
+  const form = formIn(area);
+  const username = field(form, "用户名", { attrs: { required: "", placeholder: "请输入用户名", autocomplete: "username" } });
+  const password = field(form, "密码", { attrs: { required: "", placeholder: "请输入密码", type: "password", autocomplete: "current-password" } });
+  username.parentElement.append(icon("user"));
+  password.parentElement.append(icon("lock"));
+  const reveal = iconButton("eye", "显示密码", () => {
+    const visible = password.type === "password";
+    password.type = visible ? "text" : "password";
+    reveal.replaceChildren(icon(visible ? "hidden" : "eye"));
+    reveal.title = visible ? "隐藏密码" : "显示密码";
+    reveal.setAttribute("aria-label", reveal.title);
+    password.focus();
+  });
+  const passwordRow = el("div", "", { class: "password-row" });
+  password.parentElement.before(passwordRow);
+  passwordRow.append(password.parentElement, reveal);
+  const issue = el("div", "", { class: "issue", role: "alert" });
+  form.append(issue);
+  const login = submit(form, "登录", async () => {
+    issue.textContent = "";
+    let result;
+    try {
+      result = await api("/login", "POST", { username: username.value, password: password.value });
+    } catch (error) {
+      if (form.isConnected) issue.textContent = error.message;
+      return;
+    }
     password.value = "";
-    Object.assign(state, { user: session.user, csrf: session.csrf_token });
+    Object.assign(state, { user: result.user, csrf: result.csrf_token });
     drawNavigation();
     await showEnvironments();
   });
+  login.append(icon("arrow"));
+  area.append(el("p", "无法登录？请联系课程教师或平台管理员。", { class: "login-help" }));
 }
 
 async function showProfile() {
@@ -162,12 +271,6 @@ async function showProfile() {
     drawNavigation();
     await showLogin();
   });
-  profile.append(button("退出登录", async () => {
-    await api("/logout", "POST");
-    state.user = null;
-    drawNavigation();
-    await showLogin();
-  }));
 }
 
 function parameterInputs(form, fields, candidates) {
@@ -218,50 +321,75 @@ function jobSubmitter(path) {
   };
 }
 
+function jobName(kind) {
+  const names = { create: "创建环境", environment_action: "环境动作", resource_action: "资源动作",
+    session_open: "建立终端", cleanup: "清理环境" };
+  return names[kind] || kind;
+}
+
 async function showJob(jobId) {
-  const area = changePage("Job 执行结果", "实验环境");
-  const screen = state.screen;
+  const area = changePage("任务详情", "实验环境");
   const info = section(area, "执行状态");
-  const output = el("output", "加载中");
-  const steps = el("ul");
-  info.append(output, steps);
-  let navigation, cancel;
-  const refresh = async () => {
-    const job = await api("/jobs/" + jobId);
-    if (state.screen !== screen) return;
-    output.textContent = job.state;
-    steps.replaceChildren(...job.steps.map(step => el("li", step.step_path + " · " + step.state)));
-    if (!navigation) {
-      navigation = button("返回环境", () => showEnvironment(job.environment_id));
-      cancel = button("请求取消", async () => {
-        await api("/jobs/" + jobId + "/cancel", "POST");
-        announce("取消请求已提交");
-      });
-      info.append(navigation, cancel);
-    }
-    cancel.hidden = !["queued", "running"].includes(job.state);
-    if (job.kind === "session_open" && job.state === "succeeded" && job.session_id) {
-      const sessions = await api("/environments/" + job.environment_id + "/sessions");
-      if (state.screen !== screen) return;
-      const session = sessions.find(item => item.id === job.session_id);
-      if (session?.state === "active") {
-        showTerminal(job.environment_id, session);
-        return;
+  const output = el("output", "加载中", { role: "status" });
+  const steps = el("ol", "", { class: "steps" });
+  const issue = el("p", "", { role: "alert", class: "issue" });
+  const retry = button("重新查询", refresh);
+  retry.hidden = true;
+  info.append(output, steps, issue, retry);
+  let navigation, cancel, timer;
+  state.onLeave.push(() => clearTimeout(timer));
+  async function refresh() {
+    try {
+      const job = await api("/jobs/" + jobId);
+      if (!area.isConnected) return;
+      issue.textContent = "";
+      retry.hidden = true;
+      output.replaceChildren(badge(job.state));
+      steps.replaceChildren(...job.steps.map(step => {
+        const row = el("li", step.step_path);
+        row.append(badge(step.state));
+        return row;
+      }));
+      if (!navigation) {
+        navigation = button("返回环境", () => showEnvironment(job.environment_id));
+        cancel = button("请求取消", async () => {
+          await api("/jobs/" + jobId + "/cancel", "POST");
+          announce("取消请求已提交");
+        });
+        info.append(navigation, cancel);
       }
-      info.append(el("p", "平台通道不可用 · " + (session?.state || "unknown")));
+      cancel.hidden = !["queued", "running"].includes(job.state);
+      if (job.kind === "session_open" && job.state === "succeeded" && job.session_id) {
+        const sessions = await api("/environments/" + job.environment_id + "/sessions");
+        if (!area.isConnected) return;
+        const session = sessions.find(item => item.id === job.session_id);
+        if (session?.state === "active") {
+          showTerminal(job.environment_id, session);
+          return;
+        }
+        info.append(el("p", "平台通道不可用 · " + statusLabel(session?.state || "unknown")));
+      }
+      if (["queued", "running", "cancel_requested"].includes(job.state)) timer = setTimeout(refresh, 1000);
+    } catch (error) {
+      output.textContent = "状态未更新";
+      issue.textContent = error.message;
+      retry.hidden = false;
     }
-    if (["queued", "running", "cancel_requested"].includes(job.state)) {
-      const timer = setTimeout(() => refresh().catch(error => announce(error.message)), 800);
-      state.onLeave[0] = () => clearTimeout(timer);
-    }
-  };
+  }
+  const logs = section(area, "任务日志");
+  const lines = el("pre", "", { hidden: "" });
+  let after = -1;
+  const load = button("加载事件", async () => {
+    const events = await api("/jobs/" + jobId + "/logs?after=" + after);
+    if (!events.length) return announce("暂无新事件");
+    lines.hidden = false;
+    lines.append(events.map(item => item.sequence + " · " + dateText(item.created_at) + " · " + item.code).join("\n") + "\n");
+    after = events.at(-1).sequence;
+    lines.scrollTop = lines.scrollHeight;
+    load.textContent = events.length === 100 ? "加载更多" : "刷新事件";
+  });
+  logs.append(lines, load);
   await refresh();
-  const logs = section(area, "Job 日志");
-  logs.append(button("加载事件", async () => {
-    const events = await api("/jobs/" + jobId + "/logs");
-    logs.replaceChildren(logs.firstChild, el("pre", events.length ?
-      events.map(item => item.sequence + " · " + item.code + " · " + item.created_at).join("\n") : "暂无日志事件"));
-  }));
 }
 
 async function showOperations(before) {
@@ -275,8 +403,8 @@ async function showOperations(before) {
   const overview = section(area, "控制面状态");
   const lease = status.coordinator;
   const quota = status.quarantined_quota;
-  overview.append(el("p", status.status === "ready" ? "就绪" : "降级", { role: "status" }),
-    el("p", `协调租约 ${lease.state} · 版本 ${lease.revision} · 上次续租 ${lease.heartbeat_at || "—"} · 到期 ${lease.expires_at || "—"}`),
+  overview.append(badge(status.status),
+    el("p", `协调租约 ${lease.state === "running" ? "运行中" : lease.state} · 版本 ${lease.revision} · 上次续租 ${dateText(lease.heartbeat_at)} · 到期 ${dateText(lease.expires_at)}`),
     el("p", `隔离配额 · ${quota.affected_environments} 个受影响环境 · ${quota.environments} 环境额度 · ${quota.vms} VM · ${quota.vcpu} vCPU · ${quota.memory_mb} MiB`));
   if (status.capacity) {
     const table = el("table", "", { "aria-label": "执行池容量", class: "capacity-table" });
@@ -305,7 +433,7 @@ async function showOperations(before) {
   for (const job of page.jobs) {
     const item = el("li");
     item.append(button("查看 " + job.environment_name, () => showBlockedJob(job.job_id)),
-      el("span", `${job.kind} · ${job.reason || job.state} · ${job.updated_at}`));
+      el("span", `${jobName(job.kind)} · ${RECOVERY_OUTCOMES[job.reason] || job.reason || statusLabel(job.state)} · ${dateText(job.updated_at)}`));
     list.append(item);
   }
   jobs.append(list);
@@ -379,7 +507,7 @@ async function showBlockedJob(jobId) {
   const content = el("div");
   let timer;
   state.onLeave.push(() => clearTimeout(timer));
-  area.append(button("返回运维", () => showOperations()), content);
+  area.append(content);
 
   async function refresh() {
     clearTimeout(timer);
@@ -387,7 +515,7 @@ async function showBlockedJob(jobId) {
     if (state.screen !== screen) return;
     content.replaceChildren();
     const info = section(content, job.environment_name);
-    info.append(el("p", `${job.kind} · ${job.state} · ${job.reason || job.group_state}`),
+    info.append(el("p", `${jobName(job.kind)} · ${statusLabel(job.state)} · ${job.reason || job.group_state}`),
       el("p", "Job " + job.job_id), button("刷新处置状态", refresh));
     const busy = job.requests.some(request => ["queued", "running"].includes(request.state));
 
@@ -422,7 +550,7 @@ async function showBlockedJob(jobId) {
     if (!job.evidence.length) evidence.append(el("p", "暂无执行证据"));
     for (const record of job.evidence) {
       const item = el("div", "", { class: "operations-item" });
-      item.append(el("p", `${record.kind} · ${record.created_at}`), el("p", "证据 " + record.evidence_id),
+      item.append(el("p", `${record.kind} · ${dateText(record.created_at)}`), el("p", "证据 " + record.evidence_id),
         el("p", "Operation " + record.operation_id),
         el("p", record.call_attempt_id ? "来源调用 " + record.call_attempt_id : "来源调用未知"));
       const details = el("div");
@@ -466,7 +594,7 @@ async function showBlockedJob(jobId) {
       const record = el("div", "", { class: "operations-item" });
       const outcome = RECOVERY_OUTCOMES[request.outcome] || RECOVERY_STATES[request.state];
       record.append(el("p", `${RECOVERY_ACTIONS[request.action]} · ${outcome}`),
-        el("p", `${RECOVERY_REASONS[request.reason]} · ${request.created_at}`),
+        el("p", `${RECOVERY_REASONS[request.reason]} · ${dateText(request.created_at)}`),
         el("p", "管理员 " + request.actor_id));
       if (request.verification) {
         const verification = request.verification;
@@ -490,17 +618,64 @@ async function showBlockedJob(jobId) {
 async function showEnvironments() {
   const area = changePage("实验环境", "实验环境");
   const records = await api("/environments");
-  if (state.user.role !== "student") {
-    const tools = el("div", "", { class: "actions" });
-    tools.append(button("创建环境", showCreate, true));
-    if (state.user.role === "teacher") tools.append(button("教师配额", showMyQuota));
-    area.append(tools);
+  if (!area.isConnected) return;
+  const tools = [iconButton("refresh", "刷新环境列表", showEnvironments)];
+  if (state.user.role === "teacher") tools.push(button("教师配额", showMyQuota));
+  if (state.user.role !== "student") tools.push(button("创建环境", showCreate, true));
+  pageTools(area, ...tools);
+  if (!records.length) {
+    const empty = el("section", "", { class: "empty" });
+    empty.append(el("img", "", { src: "/assets/cluster.svg", alt: "" }), el("h2", "暂无可访问环境"),
+      el("p", state.user.role === "student" ? "教师分配的实验环境会显示在这里。" : "选择课程和已发布的模板，创建第一个实验环境。"));
+    area.append(empty);
+    return;
   }
-  if (!records.length) area.append(el("p", "暂无可访问环境。", { class: "muted" }));
-  for (const env of records) {
-    const pane = section(area, env.name);
-    pane.append(el("p", "环境就绪状态 · " + env.lifecycle), button("查看环境", () => showEnvironment(env.id)));
+  const filters = el("div", "", { class: "filters" });
+  const cards = el("div", "", { class: "environments" });
+  const count = el("span", "", { class: "count", "aria-hidden": "true" });
+  area.previousElementSibling.querySelector("h1").append(count);
+  let query = "";
+  const input = search("搜索环境或课程", value => { query = value; render(); });
+  filters.append(input);
+  const filter = select(filters, "", [...new Set(records.map(e => e.lifecycle))]
+    .map(value => [value, statusLabel(value)]), { empty: "全部状态" });
+  filter.setAttribute("aria-label", "筛选环境状态");
+  filter.addEventListener("change", render);
+  const switcher = el("div", "", { class: "switcher" });
+  const grid = iconButton("grid", "卡片视图", () => setLayout(false));
+  const list = iconButton("list", "列表视图", () => setLayout(true));
+  switcher.append(grid, list);
+  filters.append(switcher);
+  area.append(filters, cards);
+  function setLayout(compact) {
+    cards.classList.toggle("compact", compact);
+    grid.setAttribute("aria-pressed", String(!compact));
+    list.setAttribute("aria-pressed", String(compact));
+    state.compact = compact;
   }
+  function render() {
+    const visible = records.filter(env => (!filter.value || env.lifecycle === filter.value) &&
+      [env.name, env.course_name].some(value => value?.toLowerCase().includes(query)));
+    count.textContent = visible.length;
+    cards.replaceChildren();
+    if (!visible.length) cards.append(el("p", "没有匹配的实验环境。", { class: "muted" }));
+    for (const env of visible) {
+      const pane = el("section", "", { class: "environment" });
+      const mark = el("span", "", { class: "tile-icon" });
+      mark.append(icon("cube"));
+      const heading = el("h2", env.name);
+      const course = el("p", env.course_name);
+      course.prepend(icon("book"));
+      const time = el("small", dateText(env.created_at), { title: "创建时间" });
+      time.prepend(icon("time"));
+      const open = button("查看环境", () => showEnvironment(env.id));
+      open.append(icon("arrow"));
+      pane.append(mark, heading, badge(env.lifecycle), course, time, open);
+      cards.append(pane);
+    }
+  }
+  setLayout(Boolean(state.compact));
+  render();
 }
 
 async function showCreate() {
@@ -515,13 +690,20 @@ async function showCreate() {
   const course = select(form, "课程", courses.map(item => [item.id, item.name]));
   const template = select(form, "模板版本", templates.filter(v => v.status === "published")
     .map(item => [item.id, item.metadata.name + " · v" + item.version]));
+  let revision = 0;
+  function resetParameters() {
+    revision++;
+    area.querySelector("[data-parameters]")?.remove();
+  }
+  form.addEventListener("change", resetParameters);
   submit(form, "加载模板参数", async () => {
+    resetParameters();
+    const loaded = revision;
     const version = templates.find(item => item.id === template.value);
     const courseId = course.value;
     const candidates = Object.values(version.parameters || {}).some(spec => spec.selector)
       ? await api("/courses/" + courseId + "/templates/" + version.id + "/candidates") : {};
-    const old = area.querySelector("[data-parameters]");
-    if (old) old.remove();
+    if (revision !== loaded || !area.isConnected) return;
     const params = section(area, version.metadata.name);
     params.dataset.parameters = "true";
     const input = formIn(params);
@@ -560,45 +742,82 @@ async function showEnvironment(id) {
   const area = changePage("环境详情", "实验环境");
   const base = "/environments/" + id;
   const env = await api(base);
-  area.parentElement.querySelector("h1").textContent = env.name;
-  const overview = section(area, "环境状态");
-  overview.append(el("p", "环境就绪状态 · " + env.lifecycle), button("刷新状态", () => showEnvironment(id)));
+  if (!area.isConnected) return;
+  area.classList.add("detail-layout");
+  area.previousElementSibling.querySelector("h1").textContent = env.name;
+  const side = el("div", "", { class: "side" });
+  const primary = el("div");
+  area.append(primary, side);
+  document.title = env.name + " · K8s Lab Platform";
+  const overview = section(primary, "环境状态");
+  overview.classList.add("overview");
+  overview.append(badge(env.lifecycle), button("刷新状态", () => showEnvironment(id)));
   if (env.cleanup) {
     const cleanup = jobSubmitter(base + "/cleanup");
     overview.append(button("显式清理", () => {
       if (window.confirm("运行模板定义的清理流程？")) return cleanup({});
     }));
   }
-  if (Object.keys(env.actions).length) renderActions(section(area, "环境动作"), env.actions, base);
+  if (Object.keys(env.actions).length) renderActions(section(primary, "环境动作"), env.actions, base);
   for (const resource of env.resources) {
-    const card = section(area, resource.name + " · " + resource.type_label);
-    card.append(el("p", "资源观测状态 · " + resource.state),
-      el("p", "观测时间 · " + (resource.observed_at || "暂无") +
+    const card = section(primary, resource.name + " · " + resource.type_label);
+    card.append(el("span", "资源状态 "), badge(resource.state),
+      el("p", "观测时间 · " + (resource.observed_at ? dateText(resource.observed_at) : "暂无") +
         (resource.observed_at && !resource.fresh ? "（已过期）" : ""), { class: "muted" }));
-    if (Object.keys(resource.display).length) card.append(el("pre", JSON.stringify(resource.display, null, 2)));
+    const fields = el("dl");
+    for (const [key, value] of Object.entries(resource.display)) {
+      fields.append(el("dt", key), el("dd", typeof value === "string" ? value : JSON.stringify(value)));
+    }
+    if (fields.children.length) card.append(fields);
     renderActions(card, resource.actions, "/resources/" + resource.id);
   }
+  try {
+    await renderTerminalAccess(side, env, base);
+  } catch (error) {
+    side.append(el("p", "终端状态加载失败。" + error.message, { class: "issue" }));
+  }
+  if (!area.isConnected) return;
   if (env.credentials.length) {
-    const card = section(area, "环境凭据");
+    const card = section(side, "环境凭据");
+    card.append(el("p", "展开后 30 秒自动隐藏", { class: "muted" }));
     for (const [index, credential] of env.credentials.entries()) {
       const slot = el("output");
-      card.append(button("查看凭据 " + (index + 1), async () => {
-        if (slot.textContent) { slot.textContent = ""; return; }
+      const label = "查看凭据 " + (index + 1);
+      let timer;
+      const hide = () => {
+        clearTimeout(timer);
+        slot.textContent = "";
+        reveal.textContent = label;
+      };
+      const conceal = () => { if (document.hidden) hide(); };
+      document.addEventListener("visibilitychange", conceal);
+      state.onLeave.push(() => { hide(); document.removeEventListener("visibilitychange", conceal); });
+      const reveal = button(label, async () => {
+        if (slot.textContent) return hide();
         const result = await api(base + "/credentials/" + credential.id, "POST");
+        if (document.hidden || !area.isConnected) return;
+        timer = setTimeout(hide, 30000);
+        reveal.textContent = "隐藏凭据";
         slot.textContent = result.encoding === "utf-8" ? result.value : "Base64 · " + result.value;
-      }), slot);
+      });
+      card.append(reveal, slot);
     }
   }
-  if (env.assignments && env.lifecycle !== "deleted") await renderAssignments(area, env, base);
+  if (env.assignments && env.lifecycle !== "deleted") await renderAssignments(side, env, base);
+  if (!area.isConnected) return;
   if (env.revocations?.length) {
-    const card = section(area, "远端撤权");
-    for (const rev of env.revocations) card.append(el("p", rev.status + " · " + rev.reason + " · " + rev.created_at));
+    const card = section(side, "远端撤权");
+    for (const rev of env.revocations) card.append(el("p", rev.status + " · " + rev.reason + " · " + dateText(rev.created_at)));
   }
   if (env.jobs.length) {
-    const card = section(area, "我的 Job");
-    env.jobs.forEach(job => card.append(button(job.kind + " · " + job.state, () => showJob(job.id))));
+    const card = section(primary, "我的任务");
+    for (const job of env.jobs) {
+      const row = button(jobName(job.kind), () => showJob(job.id));
+      row.className = "job-row";
+      row.append(el("small", dateText(job.created_at)), badge(job.state), icon("next"));
+      card.append(row);
+    }
   }
-  await renderTerminalAccess(area, env, base);
 }
 
 async function renderAssignments(area, env, base) {
@@ -630,6 +849,7 @@ async function showCourses() {
   const area = changePage("课程与成员", "课程与成员");
   const [courses, accounts] = await Promise.all([api("/courses"), api("/users")]);
   const pane = section(area, "新建课程");
+  pane.classList.add("inline");
   const form = formIn(pane);
   const name = field(form, "课程名称", { attrs: { required: "" } });
   const owner = state.user.role === "admin" ? select(form, "所属教师", accounts.filter(
@@ -639,16 +859,27 @@ async function showCourses() {
     await showCourses();
   });
   if (state.user.role === "teacher") {
-    const students = section(area, "学生账户");
-    students.append(button("管理学生账号", showAccounts));
+    pageTools(area, button("管理学生账号", showAccounts));
   }
-  for (const course of courses) section(area, course.name).append(button("查看课程", () => showCourse(course, accounts)));
+  const list = section(area, "课程列表");
+  if (!courses.length) list.append(el("p", "暂无课程", { class: "muted" }));
+  else list.append(search("搜索课程", value => {
+    for (const row of list.querySelectorAll(".course-row")) row.hidden = !row.querySelector("strong").textContent.toLowerCase().includes(value);
+  }));
+  for (const course of courses) {
+    const row = el("div", "", { class: "course-row" });
+    const open = button("查看课程", () => showCourse(course, accounts));
+    open.append(icon("next"));
+    row.append(icon("book"), el("strong", course.name), open);
+    list.append(row);
+  }
 }
 
 async function showCourse(course, accounts) {
   const area = changePage(course.name, "课程与成员");
   const base = "/courses/" + course.id;
   const detail = await api(base);
+  area.classList.add("course");
   const groups = section(area, "小组");
   for (const group of detail.groups) {
     const actions = el("p", group.name, { class: "actions" });
@@ -666,6 +897,7 @@ async function showCourse(course, accounts) {
     await showCourse(course, accounts);
   });
   const members = section(area, "课程成员");
+  members.classList.add("inline");
   const choices = detail.groups.map(item => [item.id, item.name]);
   for (const student of detail.members) {
     const item = formIn(members);
@@ -682,6 +914,7 @@ async function showCourse(course, accounts) {
     }));
   }
   const enrollment = formIn(members);
+  members.firstChild.after(enrollment);
   const enrolled = new Set(detail.members.map(item => item.id));
   const available = accounts.filter(item => item.role === "student" && item.active && !enrolled.has(item.id));
   const student = select(enrollment, "添加学生", available.map(item => [item.id, item.username]),
@@ -690,7 +923,7 @@ async function showCourse(course, accounts) {
     await api(base + "/members/" + student.value, "POST");
     await showCourse(course, accounts);
   });
-  area.append(button("删除课程", async () => {
+  groups.append(button("删除课程", async () => {
     if (!window.confirm("删除此课程？")) return;
     await api(base, "DELETE");
     await showCourses();
@@ -700,11 +933,20 @@ async function showCourse(course, accounts) {
 const quotaDimensions = { environments: "环境数", vms: "虚拟机数", vcpu: "vCPU", memory_mb: "内存（MB）" };
 
 function quotaSummary(pane, quota) {
-  pane.append(el("p", quota.limits ? "额度 · " + Object.entries(quotaDimensions)
-    .map(([key, label]) => label + " " + quota.limits[key]).join(" · ") : "教师配额尚未配置。"));
+  if (!quota.limits) pane.append(el("p", "教师配额尚未配置。"));
+  const meters = el("div", "", { class: "meters" });
+  for (const [key, label] of Object.entries(quotaDimensions)) {
+    const used = Object.values(quota.usage).reduce((sum, item) => sum + item[key], 0);
+    const limit = quota.limits?.[key] ?? 0;
+    const row = el("div", label);
+    row.append(el("strong", used + " / " + limit),
+      el("progress", "", { max: limit || 1, value: used, "aria-label": label }));
+    meters.append(row);
+  }
+  pane.append(meters);
   for (const [kind, usage] of Object.entries(quota.usage)) {
-    pane.append(el("p", kind + " · " + Object.entries(quotaDimensions).map(
-      ([key, label]) => label + " " + usage[key]).join(" · ")));
+    pane.append(el("p", statusLabel(kind) + " · " + Object.entries(quotaDimensions).map(
+      ([key, label]) => label + " " + usage[key]).join(" · "), { class: "muted" }));
   }
 }
 
@@ -714,20 +956,57 @@ async function showMyQuota() {
 }
 
 async function showAccounts() {
-  const area = changePage("账户与配额", state.user.role === "admin" ? "账户与配额" : "课程与成员");
+  const admin = state.user.role === "admin";
+  const area = changePage(admin ? "账户与配额" : "学生账户", admin ? "账户与配额" : "课程与成员");
   const accounts = await api("/users");
-  const form = formIn(section(area, "新建账户"));
+  const create = section(area, "新建账户");
+  create.classList.add("inline");
+  const form = formIn(create);
   const name = field(form, "用户名", { attrs: { required: "" } });
   const password = field(form, "初始密码", { attrs: { type: "password", required: "", autocomplete: "new-password" } });
-  const roles = [["student", "学生"], ["teacher", "教师"], ["admin", "管理员"]];
-  const role = state.user.role === "admin" ? select(form, "角色", roles) : null;
+  const choices = Object.entries(roles);
+  const role = state.user.role === "admin" ? select(form, "角色", choices) : null;
   submit(form, "创建账户", async () => {
     await api("/users", "POST", { username: name.value, password: password.value, role: role?.value || "student" });
     password.value = "";
     await showAccounts();
   });
-  for (const user of accounts.filter(item => item.manageable)) {
-    const pane = section(area, user.username + " · " + user.role);
+  const list = section(area, admin ? "平台账户" : "可管理的学生");
+  const filters = el("div", "", { class: "filters" });
+  const empty = el("p", "没有匹配的账户。", { class: "muted" });
+  let query = "";
+  const visible = accounts.filter(item => item.manageable);
+  const items = [];
+  function filterUsers() {
+    let count = 0;
+    items.forEach(({ user, row }) => {
+      row.hidden = !user.username.toLowerCase().includes(query) || Boolean(byRole?.value && byRole.value !== user.role);
+      if (!row.hidden) count++;
+    });
+    empty.hidden = count > 0;
+  }
+  filters.append(search("搜索用户名", value => { query = value; filterUsers(); }));
+  const byRole = admin ? select(filters, "", choices, { empty: "全部角色" }) : null;
+  byRole?.setAttribute("aria-label", "筛选角色");
+  byRole?.addEventListener("change", filterUsers);
+  list.append(filters, empty);
+  for (const user of visible) {
+    const row = el("details", "", { class: "user-row", name: "account-editor" });
+    const summary = el("summary");
+    summary.append(el("span", Array.from(user.username)[0].toUpperCase(), { class: "avatar" }),
+      el("strong", user.username), el("span", roles[user.role]), badge(user.active ? "enabled" : "disabled"), icon("next"));
+    row.append(summary);
+    list.append(row);
+    items.push({ user, row });
+    row.addEventListener("toggle", () => {
+      if (row.open && !row.querySelector(".editor")) renderEditor(row, user);
+    });
+  }
+  filterUsers();
+
+  function renderEditor(row, user) {
+    const pane = el("div", "", { class: "editor inline" });
+    row.append(pane);
     const edit = formIn(pane);
     const username = field(edit, "用户名", { value: user.username, attrs: { required: "" } });
     submit(edit, "保存用户名", async () => {
@@ -751,7 +1030,7 @@ async function showAccounts() {
     }));
     if (state.user.role === "admin") {
       const assignRole = formIn(pane);
-      const selected = select(assignRole, "角色", roles, { value: user.role });
+      const selected = select(assignRole, "角色", choices, { value: user.role });
       submit(assignRole, "保存角色", async () => {
         await api("/users/" + user.id + "/role", "PUT", { role: selected.value });
         await showAccounts();
@@ -759,10 +1038,12 @@ async function showAccounts() {
       if (user.role === "teacher" && user.active) {
         pane.append(button("管理配额", async () => {
           const path = "/quota/" + user.id;
-          const quotas = section(pane, "教师配额");
-          quotaSummary(quotas, await api(path));
-          const editQuota = formIn(quotas);
+          const existing = pane.querySelector("section");
+          if (existing) { existing.hidden = !existing.hidden; return; }
           const quota = await api(path);
+          const quotas = section(pane, "教师配额");
+          quotaSummary(quotas, quota);
+          const editQuota = formIn(quotas);
           const controls = Object.entries(quotaDimensions).map(([key, title]) => [
             key, field(editQuota, title, { value: quota.limits?.[key] || 0,
               attrs: { type: "number", min: 0, step: 1, required: "" } }),
@@ -780,8 +1061,13 @@ async function showAccounts() {
 async function showTemplates() {
   const area = changePage("模板版本", "模板版本");
   const versions = await api("/templates");
-  const form = formIn(section(area, "新建草稿"));
-  const templateIds = [...new Map(versions.map(v => [v.template_id, v.metadata.name])).entries()];
+  const create = section(area, "新建草稿");
+  const form = formIn(create);
+  const list = el("div", "", { class: "versions" });
+  area.append(list);
+  if (versions.length) area.classList.add("template-layout");
+  const nameOf = v => typeof v.metadata?.name === "string" && v.metadata.name.trim() ? v.metadata.name : "未命名草稿";
+  const templateIds = [...new Map(versions.map(v => [v.template_id, nameOf(v)])).entries()];
   const parent = select(form, "模板", templateIds, { empty: "新模板" });
   const draft = jsonField(form, "模板定义（JSON）", {
     schema_version: 1, metadata: { name: "" }, parameters: {},
@@ -794,7 +1080,8 @@ async function showTemplates() {
     await showTemplates();
   });
   for (const version of versions) {
-    const pane = section(area, (version.metadata.name || "模板") + " · v" + version.version + " · " + version.status);
+    const pane = section(list, nameOf(version) + " · v" + version.version);
+    pane.firstChild.append(badge(version.status));
     const path = "/templates/" + version.id;
     if (version.status === "draft") {
       const edit = formIn(pane);
@@ -812,6 +1099,13 @@ async function showTemplates() {
       const details = el("details");
       details.append(el("summary", "查看固定定义"), el("pre", JSON.stringify(version.definition, null, 2)));
       pane.append(details);
+      pane.append(button("复制到新草稿", () => {
+        const editor = form.querySelector("textarea");
+        if (editor.value !== editor.defaultValue && !window.confirm("用此版本覆盖新草稿中未保存的内容？")) return;
+        parent.value = version.template_id;
+        editor.value = JSON.stringify(version.definition, null, 2);
+        editor.focus();
+      }));
       if (version.status === "published") pane.append(button("停用版本", async () => {
         await api(path + "/disable", "POST");
         await showTemplates();
@@ -823,6 +1117,7 @@ async function showTemplates() {
 async function showPlugins() {
   const area = changePage("插件实例", "插件实例");
   const { loaded, instances, unavailable } = await api("/admin/plugins");
+  area.classList.add("plugins");
   const manage = section(area, "新建插件实例");
   if (unavailable.length) manage.append(el("p", "未加载 · " + unavailable.join("、")));
   const form = formIn(manage);
@@ -844,7 +1139,10 @@ async function showPlugins() {
   secretForm.append(ref);
   for (const item of instances) {
     const pane = section(area, item.instance_alias + " · " + item.plugin_key);
-    pane.append(el("p", item.available ? "可用" : "不可用"));
+    pane.classList.add("instance");
+    pane.append(el("span", item.available ? "可用" : "不可用", {
+      class: "badge", "data-state": item.available ? "ready" : "disabled",
+    }));
     const path = "/admin/plugins/" + item.id;
     if (item.needs_rebind) {
       pane.append(el("p", "当前配置版本绑定了旧插件代码。核对配置后可为新任务发布版本。"),
@@ -901,6 +1199,8 @@ async function renderTerminalAccess(area, env, base) {
   const sessions = await api(base + "/sessions");
   if (!entries.length && !sessions.length) return;
   const card = section(area, "浏览器终端");
+  card.classList.add("terminal-access");
+  card.firstChild.prepend(icon("terminal"));
   for (const [prefix, key, spec] of entries) {
     let requestKey;
     card.append(button("连接「" + spec.label + "」", async () => {
@@ -911,7 +1211,7 @@ async function renderTerminalAccess(area, env, base) {
     }));
   }
   for (const session of sessions) {
-    const line = el("p", session.username + " · " + session.template_entry + " · 平台状态 " + session.state,
+    const line = el("p", session.username + " · " + session.template_entry + " · 平台状态 " + statusLabel(session.state),
       { class: "actions" });
     if (session.reason?.code) line.append(el("span", session.reason.code));
     if (session.state === "active") {
@@ -925,6 +1225,7 @@ async function renderTerminalAccess(area, env, base) {
 function showTerminal(environmentId, session) {
   const area = changePage("WebSSH", "实验环境");
   const pane = section(area, session.username + " · " + session.template_entry);
+  pane.classList.add("terminal-pane");
   mountTerminal(pane, { ...session, environment_id: environmentId, viewer_id: state.user.id }, {
     manager: state.user.role !== "student", api, el, button, announce,
     onLeave: close => state.onLeave.push(close),
@@ -937,6 +1238,8 @@ async function start() {
   Object.assign(state, { user: session.user, csrf: session.csrf_token });
   drawNavigation();
   if (state.user) await showEnvironments();
-  else await showLogin();
+  else await showLogin(session);
 }
-start().catch(error => announce(error.message));
+start().catch(error => {
+  main.replaceChildren(el("h1", "暂时无法连接"), el("p", error.message), button("重新加载", () => location.reload(), true));
+});

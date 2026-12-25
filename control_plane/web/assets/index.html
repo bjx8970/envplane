@@ -4,17 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>K8s Lab Platform</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/xterm.min.css">
   <script src="/assets/xterm.js" defer></script>
   <script src="/assets/xterm-addon-fit.js" defer></script>
   <script src="/assets/app.js" type="module"></script>
 </head>
-<body>
-  <header><strong>K8s Lab Platform</strong><span id="account"></span></header>
-  <div class="workspace">
+<body class="signed-out">
+  <aside id="sidebar">
+    <div class="brand"><img alt="" src="/assets/logo.svg">K8s Lab<span>Platform</span></div>
+    <div class="illustration" aria-hidden="true"><img alt="" src="/assets/cluster.svg"></div>
     <nav aria-label="平台导航" id="navigation"></nav>
-    <main id="main"></main>
+    <div id="account"></div>
+  </aside>
+  <div class="workspace">
+    <header><div id="breadcrumb"></div><div id="utilities"></div></header>
+    <main id="main" tabindex="-1"></main>
   </div>
   <div id="feedback" role="status" aria-live="polite"></div>
 </body>
