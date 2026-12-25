@@ -59,8 +59,10 @@ async function echoed(frames, expected) {
   assert.fail("The expected test marker did not traverse the browser terminal.");
 }
 async function job(page) {
-  await heading(page, "Job 执行结果").waitFor();
-  await page.getByText("succeeded", { exact: true }).waitFor({ timeout: 15000 });
+  await heading(page, "任务详情").waitFor();
+  await page.locator("output").getByText("成功", { exact: true }).waitFor({ timeout: 15000 });
+  await btn(page, "加载事件").click();
+  await btn(page, "刷新事件").waitFor();
   await btn(page, "返回环境").click();
   await heading(page, "P5 browser environment").waitFor();
 }
@@ -69,6 +71,15 @@ async function job(page) {
   const browser = await chromium.launch({ executablePath: executablePath || undefined, headless: true });
   try {
     const admin = await login(browser, "admin");
+    await btn(admin, "账户与配额").click();
+    await admin.getByRole("searchbox", { name: "搜索用户名" }).fill("teacher");
+    await admin.locator("summary").getByText("teacher", { exact: true }).click();
+    await btn(admin, "管理配额").click();
+    await btn(admin, "保存配额").waitFor();
+    await btn(admin, "管理配额").click();
+    await btn(admin, "保存配额").waitFor({ state: "hidden" });
+    await btn(admin, "管理配额").click();
+    assert.equal(await btn(admin, "保存配额").count(), 1);
     await btn(admin, "插件实例").click();
     const upgrade = panel(admin, "upgrade-example · p5_fixture");
     await upgrade.getByText("不可用", { exact: true }).waitFor();
@@ -88,7 +99,7 @@ async function job(page) {
     await admin.getByLabel("模板定义（JSON）").fill(JSON.stringify(definition));
     await btn(admin, "保存草稿").click();
     await btn(admin, "发布版本").click();
-    await heading(admin, /P5 loopback lab.*published/).waitFor();
+    await heading(admin, /P5 loopback lab.*已发布/).waitFor();
     console.log("PASS admin plugin instances, template draft and publication");
 
     const teacher = await login(browser, "teacher");
@@ -108,12 +119,16 @@ async function job(page) {
     await btn(teacher, "实验环境").click();
     await btn(teacher, "创建环境").click();
     await btn(teacher, "加载模板参数").click();
+    await teacher.getByLabel("环境名称").waitFor();
+    await teacher.getByRole("combobox", { name: "课程", exact: true }).dispatchEvent("change");
+    assert.equal(await btn(teacher, "提交创建").count(), 0);
+    await btn(teacher, "加载模板参数").click();
     await teacher.getByLabel("环境名称").fill("P5 browser environment");
     await teacher.getByLabel("测试端点").selectOption({ label: "Loopback echo" });
     await teacher.getByLabel("实验备注").fill("Browser verified");
     await btn(teacher, "提交创建").click();
     await job(teacher);
-    await teacher.getByText("环境就绪状态 · ready", { exact: true }).waitFor();
+    await teacher.getByText("已就绪", { exact: true }).waitFor();
     await teacher.getByLabel("分配对象").selectOption({ label: "小组 · Echo Group" });
     await btn(teacher, "添加分配").click();
     await btn(teacher, "撤销分配").waitFor();
@@ -121,19 +136,30 @@ async function job(page) {
 
     const student = await login(browser, "student");
     assert.equal(await btn(student, "创建环境").count(), 0);
+    await student.setViewportSize({ width: 390, height: 844 });
+    await btn(student, "展开导航").click();
+    await btn(student, "实验环境").click();
+    const search = student.getByRole("searchbox", { name: "搜索环境或课程" });
+    await search.fill("no-match");
+    assert.equal(await btn(student, "查看环境").count(), 0);
+    await search.fill("P5 course");
+    await btn(student, "列表视图").click();
     await btn(student, "查看环境").click();
-    await student.getByText("资源观测状态 · unknown", { exact: true }).waitFor();
+    await btn(student, "连接「实验终端」").waitFor();
+    assert(await student.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await student.setViewportSize({ width: 1250, height: 900 });
+    await student.getByText("未知", { exact: true }).waitFor();
     await student.getByText("探测状态", { exact: true }).click();
     await btn(student, "执行「探测状态」").click();
     await job(student);
-    await student.getByText("资源观测状态 · online", { exact: true }).waitFor();
+    await student.getByText("在线", { exact: true }).waitFor();
     await student.getByText(/^观测时间 · \d/).waitFor();
     assert.equal(await btn(teacher, "运维").count(), 0);
     assert.equal(await btn(student, "运维").count(), 0);
     await student.getByText("触发待核对操作", { exact: true }).click();
     await btn(student, "执行「触发待核对操作」").click();
-    await heading(student, "Job 执行结果").waitFor();
-    await student.locator("output").filter({ hasText: /^blocked$/ }).waitFor();
+    await heading(student, "任务详情").waitFor();
+    await student.locator("output").filter({ hasText: /^已阻断$/ }).waitFor();
     await btn(admin, "运维").click();
     await heading(admin, "控制面状态").waitFor();
     await admin.getByRole("table", { name: "执行池容量" }).waitFor();
@@ -151,8 +177,8 @@ async function job(page) {
     await btn(student, "返回环境").click();
     await student.getByText("触发待核对操作", { exact: true }).click();
     await btn(student, "执行「触发待核对操作」").click();
-    await heading(student, "Job 执行结果").waitFor();
-    await student.locator("output").filter({ hasText: /^blocked$/ }).waitFor();
+    await heading(student, "任务详情").waitFor();
+    await student.locator("output").filter({ hasText: /^已阻断$/ }).waitFor();
     await btn(admin, "返回运维").click();
     await btn(admin, "查看 P5 browser environment").click();
     await btn(admin, "查询原调用").click();
@@ -182,13 +208,16 @@ async function job(page) {
     const credential = await credentialResponse.json();
     assert.equal(credential.value.length, 32);
     await panel(student, "环境凭据").locator("output").filter({ hasText: credential.value }).waitFor();
-    await btn(student, "查看凭据 1").click();
+    await btn(student, "隐藏凭据").click();
+    assert.equal(await panel(student, "环境凭据").locator("output").textContent(), "");
     console.log("PASS student resource action, freshness and independently authorized no-store credential");
 
     const studentFrames = terminalFrames(student);
     await btn(student, "连接「实验终端」").click();
     await student.getByText("当前可输入", { exact: true }).waitFor();
     await echoed(studentFrames, "Ready for lab input");
+    await btn(student, "全屏终端").click();
+    await btn(student, "退出全屏").click();
     await student.locator(".xterm textarea").focus();
     await student.keyboard.type("student-line");
     await echoed(studentFrames, "student-line");
@@ -212,13 +241,27 @@ async function job(page) {
     await btn(teacher, "返回环境").click();
     await btn(teacher, "撤销分配").click();
     await student.getByText(/平台连接已断开/).waitFor();
-    await teacher.getByText(/平台状态 disconnected/).waitFor();
+    await teacher.getByText(/平台状态 已断开/).waitFor();
     await teacher.getByText(/revocation_failed · unsupported/).waitFor();
     teacher.once("dialog", dialog => dialog.accept());
     await btn(teacher, "显式清理").click();
     await job(teacher);
-    await teacher.getByText("环境就绪状态 · deleted", { exact: true }).waitFor();
+    await teacher.getByText("已删除", { exact: true }).waitFor();
     console.log("PASS platform disconnect, separate unsupported remote revocation, explicit cleanup");
+    await btn(admin, "模板版本").click();
+    await btn(admin, "复制到新草稿").click();
+    const editor = admin.getByLabel("模板定义（JSON）");
+    assert.equal(JSON.parse(await editor.inputValue()).metadata.name, definition.metadata.name);
+    await editor.fill(JSON.stringify({ metadata: null }));
+    await btn(admin, "保存草稿").click();
+    await heading(admin, /未命名草稿/).waitFor();
+    await admin.getByLabel("草稿定义（JSON）").fill(JSON.stringify(definition));
+    await btn(admin, "保存修改").click();
+    await admin.getByText("草稿已保存", { exact: true }).waitFor();
+    await teacher.context().clearCookies();
+    await btn(teacher, "退出登录").click();
+    await heading(teacher, "登录").waitFor();
+    console.log("PASS incomplete draft remains editable and invalidated session returns to login");
     console.log("Chrome " + browser.version());
   } finally {
     await browser.close();

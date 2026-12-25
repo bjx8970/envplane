@@ -92,14 +92,16 @@ class Views:
             if role == "student":
                 from ..identity import _STUDENT_PATHS
                 return rows(db, f"""
-                    SELECT e.id,e.name,e.lifecycle,e.course_id FROM control_plane.environments e
+                    SELECT e.id,e.name,e.lifecycle,e.course_id,e.created_at,c.name AS course_name
+                    FROM control_plane.environments e JOIN control_plane.courses c ON c.id=e.course_id
                     WHERE EXISTS (SELECT FROM ({_STUDENT_PATHS}) p
                                   WHERE p.student_id=:actor AND p.environment_id=e.id)
                     ORDER BY e.created_at DESC,e.id
                 """, actor=actor)
             return rows(db, """
-                SELECT id,name,lifecycle,course_id FROM control_plane.environments
-                WHERE :admin OR owner_teacher_id=:actor ORDER BY created_at DESC,id
+                SELECT e.id,e.name,e.lifecycle,e.course_id,e.created_at,c.name AS course_name
+                FROM control_plane.environments e JOIN control_plane.courses c ON c.id=e.course_id
+                WHERE :admin OR e.owner_teacher_id=:actor ORDER BY e.created_at DESC,e.id
             """, admin=role == "admin", actor=actor)
 
     def environment(self, actor, env):

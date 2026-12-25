@@ -1,7 +1,7 @@
 export function mountTerminal(container, session, { manager, api, el, button, announce, onLeave }) {
   const bar = el("div", "", { class: "actions" });
   const status = el("output", "连接中", { role: "status", "data-terminal-status": "" });
-  const screen = el("div", "", { class: "terminal", "aria-label": "WebSSH 终端" });
+  const screen = el("div", "", { class: "terminal-host", "aria-label": "WebSSH 终端" });
   container.append(bar, status, screen);
 
   const terminal = new window.Terminal({
@@ -9,6 +9,7 @@ export function mountTerminal(container, session, { manager, api, el, button, an
     disableStdin: true,
     scrollback: 500,
     theme: { background: "#131c2d", foreground: "#eef4ff" },
+    fontFamily: '"DejaVu Sans Mono", Consolas, monospace',
     fontSize: 14,
   });
   const fit = new window.FitAddon.FitAddon();
@@ -30,7 +31,13 @@ export function mountTerminal(container, session, { manager, api, el, button, an
   });
   const replay = button("重新连接", () => connect(lastSequence));
   const live = button("从实时输出重新连接", () => connect(null));
-  bar.append(take, release, end, replay, live);
+  const expand = button("全屏终端", () => {
+    const active = container.classList.toggle("expanded");
+    expand.textContent = active ? "退出全屏" : "全屏终端";
+    expand.setAttribute("aria-pressed", String(active));
+    if (canInput) terminal.focus();
+  });
+  bar.append(take, release, end, replay, live, expand);
 
   function controls(connected) {
     terminal.options.disableStdin = !canInput || !connected;

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 680 540" fill="none">
+ <defs>
+  <linearGradient id="lid" x2=".8" y2="1">
+   <stop stop-color="#fff"/><stop offset=".46" stop-color="#f7fcff"/><stop offset="1" stop-color="#c4deff"/>
+  </linearGradient>
+  <linearGradient id="edge">
+   <stop stop-color="#f5fbff"/><stop offset=".45" stop-color="#bdd6ff"/><stop offset=".5" stop-color="#e8f6ff"/><stop offset=".53" stop-color="#91b5ff"/><stop offset="1" stop-color="#739cef"/>
+  </linearGradient>
+  <linearGradient id="blue">
+   <stop stop-color="#4caaff"/><stop offset=".47" stop-color="#2567f7"/><stop offset=".5" stop-color="#407fff"/><stop offset=".53" stop-color="#2045de"/><stop offset="1" stop-color="#3363f6"/>
+  </linearGradient>
+  <linearGradient id="glass" x1=".15" y1="1" x2=".85" y2="0">
+   <stop stop-color="#1946f5"/><stop offset=".54" stop-color="#297fff"/><stop offset="1" stop-color="#57dfff"/>
+  </linearGradient>
+  <linearGradient id="right" x1="0" y1="1" x2=".9" y2="0">
+   <stop stop-color="#162db5"/><stop offset=".58" stop-color="#2153f1"/><stop offset="1" stop-color="#46a5ff"/>
+  </linearGradient>
+  <linearGradient id="top" x2="1" y2=".5">
+   <stop stop-color="#b2eeff"/><stop offset=".48" stop-color="#61caff"/><stop offset="1" stop-color="#5189ff"/>
+  </linearGradient>
+  <linearGradient id="console" x2=".8" y2="1">
+   <stop stop-color="#344b96"/><stop offset="1" stop-color="#121f5a"/>
+  </linearGradient>
+  <filter id="blur" x="-60%" y="-90%" width="220%" height="300%"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="soft" x="-60%" y="-90%" width="220%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>
+  <path id="plate" d="M-150 -9 -15 -81 Q0 -89 15 -81L150 -9Q166 0 150 9L15 81Q0 89 -15 81L-150 9Q-166 0 -150 -9Z"/>
+  <path id="side" d="M-158 0V29Q-158 35 -150 39L-15 111Q0 119 15 111L150 39Q158 35 158 29V0Z"/>
+  <g id="rack">
+   <use xlink:href="#side" fill="url(#edge)" stroke="#91baff"/>
+   <use xlink:href="#plate" fill="url(#lid)" stroke="white" stroke-width="2"/>
+   <g transform="matrix(1 .535 0 1 -137 29)" fill="#517dcd">
+    <rect width="54" height="5" rx="2.5"/><circle cx="90" cy="2.5" r="3.4" fill="#2b6fff"/><circle cx="102" cy="2.5" r="3.4" fill="#0fcdb0"/>
+   </g>
+   <path d="M81 59v12m6-15v12m6-15v12m6-15v12m6-16v12m6-15v12m6-15v12m6-15v12m6-15v12" stroke="#4d7ccf" stroke-width="3"/>
+  </g>
+  <g id="pin">
+   <ellipse rx="13" ry="7" fill="#ecf6ff" stroke="#76a5ff"/><ellipse rx="7" ry="3.6" fill="#3e87ff"/>
+  </g>
+  <g id="node">
+   <path d="m0 0-30-16v34L0 35Z" fill="url(#glass)"/><path d="m0 0 30-16v34L0 35Z" fill="url(#right)"/>
+   <path d="m0 0-30-16L0-32l30 16Z" fill="url(#top)" stroke="#cef5ff"/>
+  </g>
+ </defs>
+ <g stroke="#84affb" stroke-width="1.6" stroke-linejoin="round">
+  <path d="M340 464 27 295l90-48M340 464l104 56 166-91-58-32M340 114l166-89 120 65-88 46M256 153 103 71 0 127" opacity=".5" stroke-dasharray="5 6"/>
+  <path d="M55 180v62l118 63-61 33v56l-80 43M420 352l120-65 62 33 78-42M425 384l99 53 156-85M0 362l180 96 97-52M205 468l-79 43M491 277l68-36v-70M300 273l-83-45V116l-52-28"/>
+ </g>
+ <use xlink:href="#pin" x="180" y="458"/><use xlink:href="#pin" x="524" y="437"/>
+ <use xlink:href="#pin" x="55" y="242"/><use xlink:href="#pin" x="602" y="320"/>
+ <use xlink:href="#pin" x="217" y="116"/><use xlink:href="#pin" x="559" y="241"/>
+ <g transform="translate(340 340)">
+  <use xlink:href="#plate" y="56" transform="scale(1.14)" fill="#346bee" opacity=".29" filter="url(#blur)"/>
+  <use xlink:href="#rack"/>
+  <use xlink:href="#side" y="-45" fill="url(#blue)"/>
+  <use xlink:href="#plate" y="-45" fill="#5697ff" stroke="#92eaff"/>
+  <path d="m-136-10 119 64q17 9 34 0l119-64" stroke="#79ecff" stroke-width="3" stroke-linecap="round"/>
+  <use xlink:href="#rack" y="-93"/>
+  <use xlink:href="#plate" transform="translate(0 -93) scale(.81)" stroke="#81b8ff" stroke-dasharray="5 4"/>
+  <use xlink:href="#plate" transform="translate(0 -93) scale(.57)" fill="#1063ff" opacity=".52" filter="url(#blur)"/>
+ </g>
+ <g transform="translate(340 145)" stroke-linejoin="round">
+  <path d="M-91-49 0 0v103l-91-49Z" fill="url(#glass)"/>
+  <path d="M91-49 0 0v103l91-49Z" fill="url(#right)"/>
+  <path d="M-91-49 0-98l91 49L0 0Z" fill="url(#top)" stroke="#a8faff" stroke-width="2"/>
+  <path d="m-72-49 72-39 72 39L0-10Z" stroke="#fff" opacity=".38"/>
+  <path d="m-91-49 91 49 91-49M0 0v103" stroke="#b9faff" stroke-width="2"/>
+  <path d="m-90 44 90 49 90-49" stroke="#5ecfff" opacity=".9"/>
+  <g transform="matrix(1 .54 0 1 -45 23)" stroke="white" stroke-width="4.5" stroke-linejoin="round">
+   <path d="M0-26 23-13v26L0 26l-23-13v-26Z M-23-13 0 0l23-13M0 0v26"/>
+  </g>
+  <path d="m25 17 42-23M25 29l24-13M25 41l34-18" stroke="#c1f7ff" stroke-width="5" stroke-linecap="round"/>
+ </g>
+ <g transform="matrix(1 .42 0 1 62 99)">
+  <rect y="10" width="126" height="100" rx="13" fill="#255de2" opacity=".23" filter="url(#blur)"/>
+  <rect x="5" y="-4" width="126" height="100" rx="13" fill="#93b9fe"/>
+  <rect width="126" height="100" rx="13" fill="url(#console)" stroke="white" stroke-width="3"/>
+  <g fill="#f3faff"><circle cx="15" cy="14" r="3"/><circle cx="25" cy="14" r="3" opacity=".7"/><circle cx="35" cy="14" r="3" opacity=".45"/></g>
+  <path d="M1 26h124" stroke="#6576b6"/><path d="m25 48 15 13-15 13m28-1h27" stroke="#82efff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+ </g>
+ <g transform="matrix(1 -.45 0 1 506 136)">
+  <rect y="10" width="100" height="92" rx="20" fill="#245dec" opacity=".27" filter="url(#blur)"/>
+  <rect x="-6" y="-4" width="102" height="92" rx="19" fill="#a6c9fe"/>
+  <rect width="102" height="92" rx="19" fill="url(#lid)" stroke="white" stroke-width="3"/>
+  <path d="M32 64a14 14 0 0 1-1-28 21 21 0 0 1 41 5 12 12 0 0 1-2 23Z" fill="url(#glass)"/>
+ </g>
+ <use xlink:href="#node" x="112" y="360"/><use xlink:href="#node" transform="translate(564 380) scale(.72)"/>
+ <use xlink:href="#node" transform="translate(164 78) scale(.38)"/>
+ <path d="M430 43h16m-8-8v16M55 330h14m-7-7v14m512-76h16m-8-8v16M258 479h14m-7-7v14" stroke="#6ea0ff" stroke-width="2.5"/>
+</svg>
